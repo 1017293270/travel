@@ -1,0 +1,12 @@
+node_modules
+.next
+.env
+.env.*
+!.env.example
+audit
+prisma
+*.db
+*.db-journal
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store

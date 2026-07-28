@@ -1,0 +1,113 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  application:
+    name: nextstop-backend
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/nextstop}
+    username: ${DATABASE_USER:nextstop}
+    password: ${DATABASE_PASSWORD:nextstop}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+      repositories:
+        enabled: false
+  jackson:
+    default-property-inclusion: non_null
+    mapper:
+      accept-case-insensitive-enums: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:${APP_SECURE_COOKIE:false}}
+
+app:
+  security:
+    secure-cookie: ${SESSION_COOKIE_SECURE:${APP_SECURE_COOKIE:false}}
+
+ai:
+  minimax:
+    base-url: ${MINIMAX_BASE_URL:https://api.minimaxi.com/v1/responses}
+    model: ${MINIMAX_MODEL:MiniMax-M3}
+    api-key: ${MINIMAX_API_KEY:}
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: count_based
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+    instances:
+      amap:
+        base-config: default
+      qweather:
+        base-config: default
+      minimax:
+        base-config: default
+  ratelimiter:
+    instances:
+      amap:
+        limit-for-period: 20
+        limit-refresh-period: 1s
+        timeout-duration: 0s
+      qweather:
+        limit-for-period: 10
+        limit-refresh-period: 1s
+        timeout-duration: 0s
+      minimax:
+        limit-for-period: 20
+        limit-refresh-period: 1m
+        timeout-duration: 0s
+  bulkhead:
+    instances:
+      amap:
+        max-concurrent-calls: 20
+        max-wait-duration: 0s
+      qweather:
+        max-concurrent-calls: 10
+        max-wait-duration: 0s
+      minimax:
+        max-concurrent-calls: 4
+        max-wait-duration: 0s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui
+
+logging:
+  structured:
+    format:
+      console: logstash

@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  @apply bg-paper text-ink font-sans;
+  font-weight: 330;
+}
+
+::selection {
+  background: rgba(194, 64, 42, 0.16);
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* 印章 */
+.seal-stamp {
+  @apply font-serif text-seal border-2 border-seal rounded-md inline-flex items-center justify-center;
+  box-shadow: inset 0 0 0 1px rgba(194, 64, 42, 0.35);
+  background:
+    radial-gradient(circle at 30% 30%, rgba(194, 64, 42, 0.08), transparent 60%),
+    rgba(194, 64, 42, 0.04);
+  transform: rotate(-8deg);
+  letter-spacing: 0.1em;
+}
+
+/* 路线虚线呼吸（全站唯一的无限循环动效） */
+@media (prefers-reduced-motion: no-preference) {
+  .route-dash {
+    animation: route-flow 24s linear infinite;
+  }
+  @keyframes route-flow {
+    to {
+      stroke-dashoffset: -480;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

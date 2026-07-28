@@ -1,0 +1,28 @@
+# Local secrets and overrides
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and build output
+nextstop/node_modules/
+nextstop/.next/
+nextstop/*.tsbuildinfo
+nextstop/.qa-server*.log
+
+# Java build output and IDE metadata
+backend/target/
+backend/.classpath
+backend/.project
+backend/.settings/
+
+# Runtime data and backups
+*.db
+*.db-journal
+deploy/backups/*
+!deploy/backups/.gitignore
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
