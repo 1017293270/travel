@@ -88,11 +88,26 @@ are healthy.
 
 ## Backups
 
-The scripts create a timestamped PostgreSQL custom archive under
-`deploy/backups` and refuse to overwrite an existing path. After a successful
-backup, they prune only matching `nextstop-*.dump` files older than the
-configured retention window. The default is 7 days; set `BACKUP_RETENTION_DAYS`
-or the PowerShell `-RetentionDays` argument to retain them longer.
+Each run creates one timestamp-matched backup pair under `deploy/backups`:
+
+- `nextstop-YYYYMMDDTHHMMSSZ.dump`: PostgreSQL custom archive.
+- `nextstop-YYYYMMDDTHHMMSSZ-avatars.tar.gz` on Unix, or
+  `nextstop-YYYYMMDDTHHMMSSZ-avatars.zip` on Windows: the complete
+  `avatar_data` volume.
+
+Avatar archives contain an internal version/timestamp manifest. Restore rejects
+missing manifests, empty ad-hoc archives, unsafe paths, and mismatched pairs.
+
+The scripts refuse to overwrite existing paths. After a successful backup, they
+prune only matching database and avatar archives older than the configured
+retention window. The default is 7 days. Set `BACKUP_RETENTION_DAYS`, or pass
+PowerShell `-RetentionDays`, to retain them longer.
+
+To keep database avatar references consistent with the filesystem snapshot, a
+backup briefly stops the API writer when it is running, then restarts it in the
+cleanup path even if backup creation fails. Run backups during a low-traffic
+window; the web and Nginx containers stay up, but API requests can fail during
+that short maintenance interval.
 
 Linux/macOS/WSL:
 
@@ -104,20 +119,84 @@ Windows PowerShell:
 
 ```powershell
 .\deploy\backup-postgres.ps1
+.\deploy\backup-postgres.ps1 -RetentionDays 30
 ```
 
-Verify an archive without restoring it:
+Verify a complete pair without changing persistent data:
+
+```powershell
+.\deploy\restore-nextstop.ps1 `
+  -DatabaseBackup .\deploy\backups\nextstop-YYYYMMDDTHHMMSSZ.dump `
+  -AvatarBackup .\deploy\backups\nextstop-YYYYMMDDTHHMMSSZ-avatars.zip `
+  -VerifyOnly
+```
 
 ```sh
-docker compose exec -T postgres pg_restore --list \
-  < deploy/backups/nextstop-YYYYMMDDTHHMMSSZ.dump
+sh deploy/restore-nextstop.sh \
+  --database deploy/backups/nextstop-YYYYMMDDTHHMMSSZ.dump \
+  --avatars deploy/backups/nextstop-YYYYMMDDTHHMMSSZ-avatars.tar.gz \
+  --verify-only
 ```
 
-Copy verified archives to encrypted off-host storage. The local pruning policy
-does not replace off-host retention or restore testing.
+The verifier checks the PostgreSQL custom archive, rejects mismatched timestamps
+and unsafe avatar archive paths, and does not stop application services.
 
-Before any restore, create a separate empty database and restore into that
-database first. Do not restore over the live `POSTGRES_DB`.
+Copy both verified files to encrypted off-host storage as one unit. The local
+pruning policy does not replace off-host retention or scheduled restore drills.
+Keep the original filenames: restore refuses renamed or timestamp-mismatched
+pairs to reduce the chance of combining unrelated database and avatar states.
+
+## Disaster restore
+
+The restore scripts are deliberately destructive and only target the live
+`POSTGRES_DB` plus its paired `avatar_data` volume. Before running one:
+
+1. Keep an additional copy of the current backup pair off the host.
+2. Run the matching `--verify-only` / `-VerifyOnly` command.
+3. Confirm the selected database and avatar filenames have the same timestamp.
+4. Schedule downtime. The script stops only `api`, `web`, and `nginx` services
+   that were running; PostgreSQL stays available for the restore.
+
+Windows PowerShell:
+
+```powershell
+.\deploy\restore-nextstop.ps1 `
+  -DatabaseBackup .\deploy\backups\nextstop-YYYYMMDDTHHMMSSZ.dump `
+  -AvatarBackup .\deploy\backups\nextstop-YYYYMMDDTHHMMSSZ-avatars.zip `
+  -ConfirmRestore RESTORE_LIVE
+```
+
+Linux/macOS/WSL:
+
+```sh
+sh deploy/restore-nextstop.sh \
+  --database deploy/backups/nextstop-YYYYMMDDTHHMMSSZ.dump \
+  --avatars deploy/backups/nextstop-YYYYMMDDTHHMMSSZ-avatars.tar.gz \
+  --confirm RESTORE_LIVE
+```
+
+The scripts copy both archives into private temporary paths, fully restore the
+dump into a staging database before downtime, stage avatar files, stop
+application writers, atomically rename the databases, replace the avatar volume,
+and restart only the services that were previously running. Restarts use
+`--no-deps --wait`, so success means those services passed health checks.
+
+The former live database is retained as `nextstop_before_<restore-id>` and its
+name is printed on success. Keep it until the smoke test passes, then remove it
+explicitly with `dropdb`. If a destructive phase fails, writers intentionally
+remain stopped and the script prints the rollback database name when a switch
+already occurred; repair or roll back before starting `api`, `web`, or `nginx`.
+
+After a successful restore:
+
+```sh
+docker compose ps
+docker compose logs --tail=200 api
+curl -fsS http://127.0.0.1:3001/healthz
+```
+
+Then run `deploy/smoke-test.ps1` against the restored stack. The first API start
+also lets Flyway apply migrations newer than the restored archive.
 
 ## Updates and shutdown
 

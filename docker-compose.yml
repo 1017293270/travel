@@ -80,6 +80,7 @@ services:
       ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-admin}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:?Set ADMIN_BOOTSTRAP_PASSWORD in .env}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      AVATAR_STORAGE_ROOT: /data/avatars
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError}
       TZ: ${TZ:-Asia/Shanghai}
     depends_on:
@@ -92,6 +93,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=128m,mode=1777
+    volumes:
+      - avatar_data:/data/avatars
     healthcheck:
       test:
         [
@@ -187,6 +190,7 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  avatar_data:
   web_cache:
 
 networks:

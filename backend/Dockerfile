@@ -23,7 +23,9 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 spring \
-    && useradd --uid 10001 --gid spring --create-home --home-dir /home/spring spring
+    && useradd --uid 10001 --gid spring --create-home --home-dir /home/spring spring \
+    && mkdir -p /data/avatars \
+    && chown -R spring:spring /data/avatars
 
 WORKDIR /app
 COPY --from=builder --chown=spring:spring /workspace/app.jar /app/app.jar

@@ -60,16 +60,6 @@ public class ItineraryController {
                 .body(ApiResponse.of(ItineraryDtos.AiJobDto.from(run, jobs.configured())));
     }
 
-    @PostMapping("/itineraries/{draftId}/activate")
-    ApiResponse<ItineraryDtos.ItineraryDto> activate(
-            @PathVariable String code,
-            @PathVariable UUID draftId,
-            HttpServletRequest request
-    ) {
-        return ApiResponse.of(
-                itineraries.activate(code, draftId, sessions.current(request)));
-    }
-
     @PatchMapping("/itineraries/{versionId}")
     ApiResponse<ItineraryDtos.ItineraryDto> update(
             @PathVariable String code,

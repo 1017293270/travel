@@ -132,6 +132,10 @@ export interface MatchResponse {
   partnerSubmitted?: boolean;
   results: MatchItem[];
   round?: number;
+  /** Stable server-issued identity for the revealed result set. */
+  matchFingerprint?: string;
+  /** Backward-compatible alias used by older API revisions. */
+  fingerprint?: string;
   message?: string;
 }
 
@@ -177,6 +181,11 @@ export interface Itinerary {
   assumptions?: string[];
   risks?: string[];
   days: ItineraryDay[];
+  version?: number;
+  planningInputVersion?: number;
+  planningFactsHash?: string | null;
+  stale?: boolean;
+  planningConditionsChanged?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

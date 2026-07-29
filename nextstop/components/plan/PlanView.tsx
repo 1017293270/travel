@@ -20,12 +20,20 @@ import {
   Wallet,
 } from "lucide-react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/data/DataState";
+import RoomAvatar from "@/components/room/RoomAvatar";
+import { useRoom } from "@/hooks/useRoom";
 import type {
   AiJob,
   Itinerary,
   ItineraryDay,
   ItineraryItem,
 } from "@/lib/api-types";
+import {
+  readinessApi,
+  readinessQueryKey,
+} from "@/lib/readiness-api";
+import type { MemberConfirmation } from "@/lib/readiness-types";
+import type { RoomMember } from "@/lib/room-types";
 import { getApiError, isServiceUnavailable, requestData } from "@/lib/request";
 import {
   aiApi,
@@ -46,10 +54,16 @@ export default function PlanView({
   const [selectedDay, setSelectedDay] = useState(1);
   const [adjustment, setAdjustment] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const { room } = useRoom(code);
 
   const itinerariesQuery = useQuery({
     queryKey: queryKeys.itineraries(code),
     queryFn: () => roomApi.itineraries(code),
+  });
+  const readinessQuery = useQuery({
+    queryKey: readinessQueryKey(code),
+    queryFn: () => readinessApi.get(code),
+    refetchInterval: 10_000,
   });
   const jobQuery = useQuery({
     queryKey: queryKeys.aiJob(job?.id ?? ""),
@@ -122,13 +136,53 @@ export default function PlanView({
       );
     },
   });
-  const activateMutation = useMutation({
-    mutationFn: (draftId: string) => roomApi.activateItinerary(code, draftId),
-    onSuccess: async () => {
-      setNotice("这版行程已成为正式版本，旧版本仍保留在后台。");
-      await queryClient.invalidateQueries({ queryKey: queryKeys.itineraries(code) });
+  const approvalMutation = useMutation({
+    mutationFn: ({
+      draft,
+      approved,
+    }: {
+      draft: Itinerary;
+      approved: boolean;
+    }) => {
+      const readiness = readinessQuery.data;
+      if (!readiness) {
+        throw new Error("双方准备信息仍在加载，请稍后再试。");
+      }
+      if (
+        typeof draft.version !== "number" ||
+        !draft.planningFactsHash
+      ) {
+        throw new Error("这份草稿缺少规划版本信息，请重新生成后再确认。");
+      }
+      return readinessApi.approveItinerary(code, draft.id, {
+        approved,
+        expectedRevision: readiness.revision,
+        draftVersion: draft.version,
+        planningFactsHash: draft.planningFactsHash,
+      });
     },
-    onError: (error) => setNotice(getApiError(error)),
+    onSuccess: async (snapshot) => {
+      setNotice(
+        snapshot.itineraryApproval?.approved ||
+          snapshot.itineraryApproval == null
+          ? "双方已经确认，这版行程已成为正式版本。"
+          : "你的确认已保存，正在等待伙伴确认同一份草稿。",
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.itineraries(code),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: readinessQueryKey(code),
+        }),
+      ]);
+    },
+    onError: async (error) => {
+      setNotice(getApiError(error));
+      await queryClient.invalidateQueries({
+        queryKey: readinessQueryKey(code),
+      });
+    },
   });
   const adjustmentMutation = useMutation({
     mutationFn: ({
@@ -184,6 +238,30 @@ export default function PlanView({
   const current = draft ?? active;
   const day = current?.days.find((item) => item.dayNumber === selectedDay);
   const diff = draft && active ? getDiff(active, draft) : null;
+  const readiness = readinessQuery.data;
+  const approval =
+    draft && readiness?.itineraryApproval?.draftId === draft.id
+      ? readiness.itineraryApproval
+      : null;
+  const confirmations = approval?.confirmations ?? [];
+  const currentMemberId = room?.currentMemberId;
+  const currentMemberApproved = Boolean(
+    currentMemberId &&
+      confirmations.some(
+        (item) =>
+          item.memberId === currentMemberId && item.status === "CONFIRMED",
+      ),
+  );
+  const draftStale = Boolean(
+    draft &&
+      readiness &&
+      (draft.stale ||
+        draft.planningConditionsChanged ||
+        approval?.stale ||
+        !draft.planningFactsHash ||
+        !readiness?.factsHash ||
+        draft.planningFactsHash !== readiness.factsHash),
+  );
   const generating =
     generateMutation.isPending ||
     adjustmentMutation.isPending ||
@@ -274,12 +352,26 @@ export default function PlanView({
           {current.status === "AI_DRAFT" && (
             <button
               type="button"
-              onClick={() => activateMutation.mutate(current.id)}
-              disabled={activateMutation.isPending}
+              onClick={() =>
+                approvalMutation.mutate({
+                  draft: current,
+                  approved: !currentMemberApproved,
+                })
+              }
+              disabled={
+                approvalMutation.isPending ||
+                readinessQuery.isPending ||
+                Boolean(readinessQuery.error) ||
+                draftStale
+              }
               className="inline-flex items-center gap-2 rounded-full bg-seal px-6 py-2.5 text-[13px] text-paper"
             >
-              <Check size={14} />
-              采用这版
+              {approvalMutation.isPending ? (
+                <LoaderCircle size={14} className="animate-spin" />
+              ) : (
+                <Check size={14} />
+              )}
+              {currentMemberApproved ? "撤回我的确认" : "确认采用这版"}
             </button>
           )}
         </div>
@@ -291,6 +383,17 @@ export default function PlanView({
         </p>
       )}
       <JobProgress job={job} />
+
+      {draft && (
+        <ApprovalPanel
+          members={room?.members ?? []}
+          confirmations={confirmations}
+          stale={draftStale}
+          loading={readinessQuery.isPending}
+          readinessError={Boolean(readinessQuery.error)}
+          code={code}
+        />
+      )}
 
       {diff && (
         <div className="mt-6 flex flex-wrap gap-2 text-[11px]">
@@ -439,6 +542,102 @@ export default function PlanView({
         </aside>
       </div>
     </main>
+  );
+}
+
+function ApprovalPanel({
+  members,
+  confirmations,
+  stale,
+  loading,
+  readinessError,
+  code,
+}: {
+  members: RoomMember[];
+  confirmations: MemberConfirmation[];
+  stale: boolean;
+  loading: boolean;
+  readinessError: boolean;
+  code: string;
+}) {
+  const visibleMembers = members.slice(0, 2);
+  const confirmedIds = new Set(
+    confirmations
+      .filter((item) => item.status === "CONFIRMED")
+      .map((item) => item.memberId),
+  );
+
+  return (
+    <section
+      className={`mt-6 flex flex-col gap-5 rounded-2xl border p-5 sm:flex-row sm:items-center sm:justify-between ${
+        stale || readinessError
+          ? "border-seal/25 bg-seal/[0.035]"
+          : "border-line bg-paper"
+      }`}
+      aria-label="行程草稿确认进度"
+    >
+      <div className="flex items-center gap-4">
+        <div className="flex -space-x-2">
+          {visibleMembers.map((member) => {
+            const confirmed = confirmedIds.has(member.id);
+            return (
+              <span
+                key={member.id}
+                className={`relative rounded-full border-2 border-paper transition-opacity ${
+                  confirmed ? "z-10 opacity-100" : "opacity-45"
+                }`}
+                title={`${member.displayName}${confirmed ? "已确认" : "待确认"}`}
+              >
+                <RoomAvatar member={member} size="md" ring={confirmed} />
+                {confirmed && (
+                  <span className="absolute -bottom-0.5 -right-0.5 grid h-4 w-4 place-items-center rounded-full bg-ok text-paper">
+                    <Check size={10} strokeWidth={3} />
+                  </span>
+                )}
+              </span>
+            );
+          })}
+          {Array.from({
+            length: Math.max(0, 2 - visibleMembers.length),
+          }).map((_, index) => (
+            <span
+              key={`member-placeholder-${index}`}
+              className="h-10 w-10 rounded-full border-2 border-paper bg-paper-dim"
+              aria-hidden="true"
+            />
+          ))}
+        </div>
+        <div>
+          <p className="text-[13px] font-[630] text-ink">
+            {loading
+              ? "正在核对草稿的规划条件"
+              : stale
+              ? "规划条件已经变化"
+              : readinessError
+                ? "暂时无法读取双方确认"
+                : `${confirmedIds.size}/2 人已确认这份草稿`}
+          </p>
+          <p className="mt-1 text-[11px] leading-5 text-ink-faint">
+            {loading
+              ? "确认状态加载完成后，才会开放双方采用入口。"
+              : stale
+              ? "目的地、个人约束或已确认预订发生了变化，这份草稿不能再采用。"
+              : readinessError
+                ? "行程仍可浏览，但为避免单人误操作，确认入口已暂时停用。"
+                : "必须是同一草稿、同一版本和同一组规划事实，双方确认后才会成为正式行程。"}
+          </p>
+        </div>
+      </div>
+      {(stale || readinessError) && (
+        <Link
+          href={`/room/${code}/prepare`}
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-seal/25 px-4 py-2.5 text-[12px] text-seal transition-colors hover:bg-seal/[0.06]"
+        >
+          去准备页核对
+          <ArrowRight size={13} />
+        </Link>
+      )}
+    </section>
   );
 }
 

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Check, LockKeyhole } from "lucide-react";
-import RoomAvatar from "./RoomAvatar";
+import AvatarEditor from "@/components/avatar/AvatarEditor";
 import { useRoom } from "@/hooks/useRoom";
 import { EASE } from "@/lib/motion";
 import { getApiError } from "@/lib/request";
@@ -111,7 +111,7 @@ export default function PreferencesView({ code }: { code: string }) {
         className="mt-8 border-b border-line pb-10"
       >
         <div className="flex items-center gap-4">
-          <RoomAvatar member={currentMember} size="lg" />
+          <AvatarEditor code={room.code} member={currentMember} />
           <div>
             <p className="text-[13px] text-ink-faint">
               {currentMember.displayName}的旅行偏好

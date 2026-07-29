@@ -75,6 +75,12 @@ export const roomApi = {
       url: `/rooms/${code.toUpperCase()}/preferences`,
       data: { ...input, pace: input.pace.toUpperCase() },
     }),
+  updateMe: (code: string, displayName: string) =>
+    requestData<Room>({
+      method: "PATCH",
+      url: `/rooms/${code.toUpperCase()}/members/me`,
+      data: { displayName },
+    }),
   voteState: (code: string) =>
     requestData<JsonRecord>({ url: `/rooms/${code}/votes` }).then(
       normalizeVoteState,
@@ -115,11 +121,6 @@ export const roomApi = {
       data: cityId ? { cityId } : {},
       timeout: 20_000,
     }).then(normalizeAiJob),
-  activateItinerary: (code: string, draftId: string) =>
-    requestData<Itinerary>({
-      method: "POST",
-      url: `/rooms/${code}/itineraries/${draftId}/activate`,
-    }).then(normalizeItinerary),
 };
 
 export const catalogApi = {
@@ -455,6 +456,7 @@ function normalizeMatch(raw: JsonRecord): MatchResponse {
     revealed,
     results,
     round: optionalNumber(raw.round ?? raw.voteRound),
+    matchFingerprint: optionalString(raw.matchFingerprint),
     submittedByMe:
       typeof raw.submittedByMe === "boolean" ? raw.submittedByMe : undefined,
     partnerSubmitted:

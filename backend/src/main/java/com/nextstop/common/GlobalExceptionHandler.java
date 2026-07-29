@@ -4,6 +4,7 @@ import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import jakarta.validation.ConstraintViolationException;
+import com.nextstop.readiness.ReadinessFault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +24,22 @@ public class GlobalExceptionHandler {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(exception.status(), exception.getMessage());
         detail.setType(URI.create("https://nextstop.local/problems/" + exception.status().value()));
         return ResponseEntity.status(exception.status()).body(detail);
+    }
+
+    @ExceptionHandler(ReadinessFault.class)
+    ResponseEntity<ProblemDetail> handleReadiness(ReadinessFault exception) {
+        HttpStatus status = HttpStatus.valueOf(exception.status());
+        ProblemDetail detail =
+                ProblemDetail.forStatusAndDetail(status, exception.getMessage());
+        detail.setType(URI.create(
+                "https://nextstop.local/problems/readiness/"
+                        + exception.code().name().toLowerCase()));
+        detail.setProperty("code", exception.code().name());
+        if (exception.currentRevision() != null) {
+            detail.setProperty("currentRevision", exception.currentRevision());
+        }
+        exception.details().forEach(detail::setProperty);
+        return ResponseEntity.status(status).body(detail);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
