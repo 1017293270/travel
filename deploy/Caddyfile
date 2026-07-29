@@ -1,0 +1,34 @@
+{
+	admin off
+	default_sni 170.106.119.137
+	grace_period 10s
+}
+
+http://127.0.0.1:8081 {
+	respond /healthz "ok" 200
+}
+
+170.106.119.137 {
+	tls {
+		issuer acme {
+			profile shortlived
+			disable_http_challenge
+		}
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy nginx:8080
+
+	log {
+		output stdout
+		format json
+	}
+}

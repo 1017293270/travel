@@ -1,0 +1,16 @@
+[Unit]
+Description=NextStop PostgreSQL and avatar backup
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/opt/nextstop/current/deploy/backup-postgres.sh
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/nextstop/current
+UMask=0077
+ExecStart=/bin/sh /opt/nextstop/current/deploy/backup-postgres.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

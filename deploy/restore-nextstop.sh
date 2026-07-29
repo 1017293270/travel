@@ -4,6 +4,7 @@ set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROJECT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 COMPOSE_FILE="$PROJECT_DIR/docker-compose.yml"
+PRODUCTION_COMPOSE_FILE="$PROJECT_DIR/docker-compose.production.yml"
 RESTORE_ID="$$-$(date -u '+%Y%m%dT%H%M%SZ')"
 CONTAINER_DATABASE_PATH="/tmp/nextstop-restore-$RESTORE_ID.dump"
 DATABASE_BACKUP=
@@ -35,10 +36,18 @@ EOF
 }
 
 compose() {
-  docker compose \
-    --project-directory "$PROJECT_DIR" \
-    -f "$COMPOSE_FILE" \
-    "$@"
+  if [ -f "$PRODUCTION_COMPOSE_FILE" ]; then
+    docker compose \
+      --project-directory "$PROJECT_DIR" \
+      -f "$COMPOSE_FILE" \
+      -f "$PRODUCTION_COMPOSE_FILE" \
+      "$@"
+  else
+    docker compose \
+      --project-directory "$PROJECT_DIR" \
+      -f "$COMPOSE_FILE" \
+      "$@"
+  fi
 }
 
 resolve_file() {
@@ -296,7 +305,7 @@ case "$TARGET_DATABASE" in
 esac
 
 RUNNING_SERVICES=$(compose ps --status running --services)
-for service in api web nginx; do
+for service in api web nginx caddy; do
   if printf '%s\n' "$RUNNING_SERVICES" | grep -qx "$service"; then
     WRITERS_WERE_RUNNING="$WRITERS_WERE_RUNNING $service"
   fi

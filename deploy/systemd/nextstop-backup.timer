@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the NextStop paired backup every day
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+RandomizedDelaySec=15m
+Persistent=true
+Unit=nextstop-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -12,6 +12,22 @@ AVATAR_TEMP_PATH="$AVATAR_FINAL_PATH.partial"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 API_STOPPED_FOR_BACKUP=0
 BACKUP_COMPLETED=0
+PRODUCTION_COMPOSE_FILE="$PROJECT_DIR/docker-compose.production.yml"
+
+compose() {
+  if [ -f "$PRODUCTION_COMPOSE_FILE" ]; then
+    docker compose \
+      --project-directory "$PROJECT_DIR" \
+      -f "$PROJECT_DIR/docker-compose.yml" \
+      -f "$PRODUCTION_COMPOSE_FILE" \
+      "$@"
+  else
+    docker compose \
+      --project-directory "$PROJECT_DIR" \
+      -f "$PROJECT_DIR/docker-compose.yml" \
+      "$@"
+  fi
+}
 
 case "$RETENTION_DAYS" in
   ''|*[!0-9]*) RETENTION_DAYS=7 ;;
@@ -37,34 +53,20 @@ cleanup() {
     rm -f -- "$FINAL_PATH" "$AVATAR_FINAL_PATH"
   fi
   if [ "$API_STOPPED_FOR_BACKUP" -eq 1 ]; then
-    docker compose \
-      --project-directory "$PROJECT_DIR" \
-      -f "$PROJECT_DIR/docker-compose.yml" \
-      up -d --no-deps --wait api >/dev/null 2>&1 || \
+    compose up -d --no-deps --wait api >/dev/null 2>&1 || \
       echo "Backup finished, but the API service could not be restarted." >&2
   fi
 }
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
-RUNNING_SERVICES=$(
-  docker compose \
-    --project-directory "$PROJECT_DIR" \
-    -f "$PROJECT_DIR/docker-compose.yml" \
-    ps --status running --services
-)
+RUNNING_SERVICES=$(compose ps --status running --services)
 if printf '%s\n' "$RUNNING_SERVICES" | grep -qx api; then
   API_STOPPED_FOR_BACKUP=1
-  docker compose \
-    --project-directory "$PROJECT_DIR" \
-    -f "$PROJECT_DIR/docker-compose.yml" \
-    stop api
+  compose stop api
 fi
 
-docker compose \
-  --project-directory "$PROJECT_DIR" \
-  -f "$PROJECT_DIR/docker-compose.yml" \
-  exec -T postgres sh -ec \
+compose exec -T postgres sh -ec \
   'exec pg_dump --format=custom --no-owner --no-privileges --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' \
   > "$TEMP_PATH"
 
@@ -73,10 +75,7 @@ if [ ! -s "$TEMP_PATH" ]; then
   exit 1
 fi
 
-docker compose \
-  --project-directory "$PROJECT_DIR" \
-  -f "$PROJECT_DIR/docker-compose.yml" \
-  run --rm --no-deps -T \
+compose run --rm --no-deps -T \
   --user 0:0 \
   --entrypoint sh api -ec '
     set -eu
@@ -101,10 +100,7 @@ mv -- "$AVATAR_TEMP_PATH" "$AVATAR_FINAL_PATH"
 BACKUP_COMPLETED=1
 
 if [ "$API_STOPPED_FOR_BACKUP" -eq 1 ]; then
-  docker compose \
-    --project-directory "$PROJECT_DIR" \
-    -f "$PROJECT_DIR/docker-compose.yml" \
-    up -d --no-deps --wait api
+  compose up -d --no-deps --wait api
   API_STOPPED_FOR_BACKUP=0
 fi
 

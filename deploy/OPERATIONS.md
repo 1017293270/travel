@@ -44,6 +44,23 @@ trusting arbitrary forwarded headers.
 Keep `SESSION_COOKIE_SECURE=true`. For an explicit local HTTP-only test, set it
 to `false`; never use that setting for an Internet-facing deployment.
 
+For the current IP-only production host, add the production Compose overlay:
+
+```sh
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.production.yml \
+  up -d --build --wait
+```
+
+The overlay keeps the bundled Nginx diagnostic port on
+`127.0.0.1:3001`, publishes Caddy only on port 443, forces secure session
+cookies, and requests a short-lived public IP certificate from Let's Encrypt.
+The HTTP challenge is disabled, so certificate validation and renewal use
+TLS-ALPN on TCP 443. Caddy persists its ACME account and certificates in the
+`caddy_data` volume and renews the short-lived certificate automatically.
+Allow TCP 443 in the cloud firewall; UDP 443 is optional and enables HTTP/3.
+
 ## Full-stack smoke test
 
 The PowerShell smoke test creates a real temporary room and uses two independent
@@ -121,6 +138,22 @@ Windows PowerShell:
 .\deploy\backup-postgres.ps1
 .\deploy\backup-postgres.ps1 -RetentionDays 30
 ```
+
+On the production host, install the included systemd units after
+`/opt/nextstop/current` points to the active release:
+
+```sh
+sudo install -m 0644 deploy/systemd/nextstop-backup.service \
+  /etc/systemd/system/nextstop-backup.service
+sudo install -m 0644 deploy/systemd/nextstop-backup.timer \
+  /etc/systemd/system/nextstop-backup.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now nextstop-backup.timer
+```
+
+The timer runs daily at 03:30 Asia/Shanghai with up to 15 minutes of randomized
+delay. Verify it with `systemctl list-timers nextstop-backup.timer` and run an
+initial backup with `systemctl start nextstop-backup.service`.
 
 Verify a complete pair without changing persistent data:
 

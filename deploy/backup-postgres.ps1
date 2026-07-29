@@ -22,6 +22,10 @@ $composePrefix = @(
     "--project-directory", $projectDirectory,
     "-f", (Join-Path $projectDirectory "docker-compose.yml")
 )
+$productionComposeFile = Join-Path $projectDirectory "docker-compose.production.yml"
+if (Test-Path -LiteralPath $productionComposeFile -PathType Leaf) {
+    $composePrefix += @("-f", $productionComposeFile)
+}
 $apiStoppedForBackup = $false
 $backupCompleted = $false
 $retentionDays = if ($null -ne $RetentionDays) {

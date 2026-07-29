@@ -25,6 +25,10 @@ $composePrefix = @(
     "--project-directory", $projectDirectory,
     "-f", $composeFile
 )
+$productionComposeFile = Join-Path $projectDirectory "docker-compose.production.yml"
+if (Test-Path -LiteralPath $productionComposeFile -PathType Leaf) {
+    $composePrefix += @("-f", $productionComposeFile)
+}
 $restoreId = [Guid]::NewGuid().ToString("N")
 $containerDatabasePath = "/tmp/nextstop-restore-$restoreId.dump"
 $workRoot = Join-Path ([IO.Path]::GetTempPath()) "nextstop-restore-$restoreId"
@@ -310,7 +314,7 @@ exec psql \
             Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
     )
     $writersWereRunning = @(
-        "api", "web", "nginx" |
+        "api", "web", "nginx", "caddy" |
             Where-Object { $runningServices -contains $_ }
     )
 
