@@ -71,6 +71,13 @@ apiClient.interceptors.request.use(async (config) => {
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     config.headers.set("X-Request-Id", requestId);
   }
+  if (
+    typeof FormData !== "undefined" &&
+    config.data instanceof FormData
+  ) {
+    // Let the browser append the multipart boundary.
+    config.headers.delete("Content-Type");
+  }
   const method = config.method?.toUpperCase() ?? "GET";
   const unsafe = !["GET", "HEAD", "OPTIONS", "TRACE"].includes(method);
   if (unsafe) await ensureCsrfToken();
@@ -179,6 +186,9 @@ export function getApiError(error: unknown): string {
     if (error.response.status === 401) return "登录状态已失效，请重新进入。";
     if (error.response.status === 403) return "你没有执行此操作的权限。";
     if (error.response.status === 404) return "没有找到请求的内容。";
+    if (error.response.status === 409) {
+      return "伙伴刚刚更新了准备信息，页面已同步，请确认后再试。";
+    }
     if (error.response.status === 429) return "操作有点频繁，请稍后再试。";
     if (error.response.status === 503) {
       return "该数据源尚未配置或暂时不可用。";

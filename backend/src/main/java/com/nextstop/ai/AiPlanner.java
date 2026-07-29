@@ -29,17 +29,49 @@ public interface AiPlanner {
             int budget,
             List<MemberContext> members,
             List<PlaceFact> places,
+            List<BookingAnchorContext> confirmedAnchors,
+            long planningInputVersion,
+            String planningFactsHash,
             WeatherContext weather,
             RouteMatrixContext routeMatrix,
             String adjustmentInstruction,
             BaseItineraryContext baseItinerary
-    ) {}
+    ) {
+        public PlanContext(
+                String roomCode,
+                UUID cityId,
+                String cityName,
+                LocalDate startDate,
+                LocalDate endDate,
+                int budget,
+                List<MemberContext> members,
+                List<PlaceFact> places,
+                WeatherContext weather,
+                RouteMatrixContext routeMatrix,
+                String adjustmentInstruction,
+                BaseItineraryContext baseItinerary
+        ) {
+            this(
+                    roomCode, cityId, cityName, startDate, endDate, budget,
+                    members, places, List.of(), 0, null, weather, routeMatrix,
+                    adjustmentInstruction, baseItinerary);
+        }
+    }
 
     record MemberContext(
             String departureCity,
             String pace,
-            List<String> interests
-    ) {}
+            List<String> interests,
+            java.util.Map<String, String> constraints
+    ) {
+        public MemberContext(
+                String departureCity,
+                String pace,
+                List<String> interests
+        ) {
+            this(departureCity, pace, interests, java.util.Map.of());
+        }
+    }
 
     record PlaceFact(
             UUID id,
@@ -52,6 +84,16 @@ public interface AiPlanner {
             String sourceUrl,
             BigDecimal longitude,
             BigDecimal latitude
+    ) {}
+
+    record BookingAnchorContext(
+            UUID id,
+            String kind,
+            String title,
+            OffsetDateTime startsAt,
+            OffsetDateTime endsAt,
+            String location,
+            java.util.Map<String, String> details
     ) {}
 
     record BaseItineraryContext(

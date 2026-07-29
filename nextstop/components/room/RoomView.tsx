@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import {
@@ -8,16 +8,24 @@ import {
   Check,
   Clock3,
   Copy,
+  ImagePlus,
   MapPin,
   RefreshCw,
   UsersRound,
   Wallet,
 } from "lucide-react";
 import RoomAvatar from "./RoomAvatar";
+import AvatarEditor from "@/components/avatar/AvatarEditor";
+import {
+  buildAvatarFormData,
+  DEFAULT_AVATAR_CROP,
+  validateAvatarFile,
+} from "@/components/avatar/avatar-utils";
 import { useRoom } from "@/hooks/useRoom";
 import { formatDateRange } from "@/lib/date";
 import { EASE } from "@/lib/motion";
 import { getApiError } from "@/lib/request";
+import { readinessApi } from "@/lib/readiness-api";
 import type { Room, RoomMember } from "@/lib/room-types";
 import { roomApi } from "@/lib/travel-api";
 
@@ -112,7 +120,25 @@ export default function RoomView({ code }: { code: string }) {
         </div>
 
         <div className="mt-8 grid gap-5 md:grid-cols-2">
-          <MemberCard member={currentMember} isCurrent />
+          <MemberCard
+            member={currentMember}
+            isCurrent
+            roomCode={room.code}
+            onAvatarUploaded={(avatarUrl) =>
+              setRoom((current) =>
+                current
+                  ? {
+                      ...current,
+                      members: current.members.map((member) =>
+                        member.id === current.currentMemberId
+                          ? { ...member, avatarUrl }
+                          : member,
+                      ),
+                    }
+                  : current,
+              )
+            }
+          />
           {partner ? (
             <MemberCard member={partner} />
           ) : (
@@ -144,9 +170,13 @@ export default function RoomView({ code }: { code: string }) {
 function MemberCard({
   member,
   isCurrent = false,
+  roomCode,
+  onAvatarUploaded,
 }: {
   member: RoomMember;
   isCurrent?: boolean;
+  roomCode?: string;
+  onAvatarUploaded?: (avatarUrl: string | null) => void;
 }) {
   return (
     <article
@@ -155,7 +185,15 @@ function MemberCard({
     >
       <div className="flex items-start justify-between gap-5">
         <div className="flex items-center gap-4">
-          <RoomAvatar member={member} size="lg" />
+          {isCurrent && roomCode ? (
+            <AvatarEditor
+              code={roomCode}
+              member={member}
+              onUploaded={onAvatarUploaded}
+            />
+          ) : (
+            <RoomAvatar member={member} size="lg" />
+          )}
           <div>
             <h3 className="text-[16px] font-[630]">
               {member.displayName}
@@ -299,6 +337,7 @@ function JoinRoom({
 }) {
   const [displayName, setDisplayName] = useState("");
   const [departureCity, setDepartureCity] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -311,6 +350,16 @@ function JoinRoom({
         displayName,
         departureCity,
       });
+      if (avatarFile) {
+        try {
+          await readinessApi.uploadAvatar(
+            joinedRoom.code,
+            await buildAvatarFormData(avatarFile, DEFAULT_AVATAR_CROP),
+          );
+        } catch {
+          // Joining is complete even when the optional media upload fails.
+        }
+      }
       onJoined(joinedRoom);
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -352,6 +401,36 @@ function JoinRoom({
             className="w-full rounded-lg border border-line bg-paper px-4 py-3 text-[14px] outline-none transition-colors focus:border-dai"
             placeholder="例如：杭州"
             required
+          />
+        </label>
+        <label className="mt-5 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-line bg-paper-dim/45 px-4 py-3 hover:border-ink-faint">
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-paper text-seal">
+            <ImagePlus size={16} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] text-ink-soft">
+              {avatarFile ? "头像已选择" : "添加头像（可跳过）"}
+            </span>
+            <span className="block truncate text-[11px] text-ink-faint">
+              {avatarFile?.name ?? "JPEG / PNG，最大 2 MB"}
+            </span>
+          </span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png"
+            className="sr-only"
+            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+              const next = event.target.files?.[0];
+              event.target.value = "";
+              if (!next) return;
+              const validation = validateAvatarFile(next);
+              if (!validation.ok) {
+                setError(validation.message);
+                return;
+              }
+              setError(null);
+              setAvatarFile(next);
+            }}
           />
         </label>
         <button

@@ -16,6 +16,8 @@ export interface RoomMember {
   displayName: string;
   departureCity: string;
   color: string;
+  avatarUrl?: string | null;
+  avatarVersion?: number | null;
   role: "owner" | "guest" | "OWNER" | "GUEST";
   pace: PaceValue | null;
   interests: string[];

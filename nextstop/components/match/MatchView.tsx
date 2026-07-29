@@ -2,26 +2,43 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BrainCircuit,
+  Check,
+  LoaderCircle,
   Map,
   RefreshCw,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
 import { ErrorState, LoadingState } from "@/components/data/DataState";
-import type { MatchItem } from "@/lib/api-types";
+import RoomAvatar from "@/components/room/RoomAvatar";
+import { useRoom } from "@/hooks/useRoom";
+import type { MatchItem, MatchResponse } from "@/lib/api-types";
 import { EASE } from "@/lib/motion";
 import { getApiError } from "@/lib/request";
+import {
+  readinessApi,
+  readinessQueryKey,
+} from "@/lib/readiness-api";
+import type {
+  MemberConfirmation,
+  ReadinessMember,
+} from "@/lib/readiness-types";
+import type { RoomMember } from "@/lib/room-types";
 import { catalogApi, queryKeys, roomApi } from "@/lib/travel-api";
 
 export default function MatchView({ code }: { code: string }) {
   const reduce = useReducedMotion();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState(reduce ? 3 : 0);
+  const [choiceNotice, setChoiceNotice] = useState<string | null>(null);
+  const { room } = useRoom(code);
   const matchQuery = useQuery({
     queryKey: queryKeys.match(code),
     queryFn: () => roomApi.match(code),
@@ -31,6 +48,43 @@ export default function MatchView({ code }: { code: string }) {
     queryKey: queryKeys.votes(code),
     queryFn: () => roomApi.voteState(code),
     refetchInterval: (query) => (query.state.data?.revealed ? false : 4_000),
+  });
+  const readinessQuery = useQuery({
+    queryKey: readinessQueryKey(code),
+    queryFn: () => readinessApi.get(code),
+    refetchInterval: 10_000,
+  });
+  const chooseDestinationMutation = useMutation({
+    mutationFn: (cityId: string) => {
+      const readiness = readinessQuery.data;
+      const match = matchQuery.data;
+      if (!readiness || !match) {
+        throw new Error("准备信息仍在加载，请稍后再试。");
+      }
+      return readinessApi.chooseDestination(code, {
+        cityId,
+        matchRound: match.round ?? 1,
+        matchFingerprint: getMatchFingerprint(match),
+        confirmed: true,
+        expectedRevision: readiness.revision,
+      });
+    },
+    onSuccess: async (snapshot) => {
+      setChoiceNotice(
+        snapshot.destination.finalized
+          ? "你们已经确认同一座城市，可以开始完善行前准备了。"
+          : "你的选择已确认，正在等待伙伴选择同一座城市。",
+      );
+      await queryClient.invalidateQueries({
+        queryKey: readinessQueryKey(code),
+      });
+    },
+    onError: async (error) => {
+      setChoiceNotice(getApiError(error));
+      await queryClient.invalidateQueries({
+        queryKey: readinessQueryKey(code),
+      });
+    },
   });
 
   useEffect(() => {
@@ -119,6 +173,9 @@ export default function MatchView({ code }: { code: string }) {
   }
 
   const results = match.results ?? [];
+  const readiness = readinessQuery.data;
+  const destination = readiness?.destination;
+  const members = mergeMembers(room?.members ?? [], readiness?.members ?? []);
 
   return (
     <main className="min-h-[calc(100dvh-64px)] overflow-hidden bg-dai-deep text-paper">
@@ -151,6 +208,28 @@ export default function MatchView({ code }: { code: string }) {
                 result={result}
                 index={index}
                 reduce={Boolean(reduce)}
+                members={members}
+                confirmations={
+                  destination?.cityId === result.cityId
+                    ? destination.confirmations
+                    : []
+                }
+                selected={destination?.cityId === result.cityId}
+                finalized={
+                  destination?.finalized === true &&
+                  destination.cityId === result.cityId
+                }
+                pending={
+                  chooseDestinationMutation.isPending &&
+                  chooseDestinationMutation.variables === result.cityId
+                }
+                disabled={
+                  !readiness ||
+                  chooseDestinationMutation.isPending ||
+                  (destination?.finalized === true &&
+                    destination.cityId === result.cityId)
+                }
+                onChoose={() => chooseDestinationMutation.mutate(result.cityId)}
               />
             ))}
           </div>
@@ -177,13 +256,41 @@ export default function MatchView({ code }: { code: string }) {
                 <ShieldCheck size={14} />
                 排名由确定性规则计算，AI 只负责解释，不会偷偷改变结果
               </p>
+              {readinessQuery.error && (
+                <p className="mt-4 flex items-center gap-2 rounded-full border border-seal/35 bg-seal/10 px-4 py-2 text-[12px] text-paper/70">
+                  <AlertTriangle size={14} />
+                  准备服务暂时不可用，匹配结果仍可正常查看。
+                </p>
+              )}
+              {choiceNotice && (
+                <p className="mt-4 text-[12px] leading-6 text-paper/65" role="status">
+                  {choiceNotice}
+                </p>
+              )}
               <div className="mt-7 flex flex-wrap justify-center gap-3">
-                {results[0] && (
+                {destination?.finalized ? (
+                  <>
+                    <Link
+                      href={`/room/${code}/prepare`}
+                      className="inline-flex items-center gap-2 rounded-full bg-seal px-8 py-3.5 text-[14px] text-paper transition-colors hover:bg-seal-deep"
+                    >
+                      完善行前准备
+                      <ArrowRight size={16} />
+                    </Link>
+                    <Link
+                      href={`/room/${code}/plan`}
+                      className="inline-flex items-center gap-2 rounded-full border border-paper/20 px-8 py-3.5 text-[14px] text-paper/80"
+                    >
+                      查看行程
+                      <ArrowRight size={16} />
+                    </Link>
+                  </>
+                ) : (
                   <Link
-                    href={`/room/${code}/plan?city=${results[0].cityId}`}
-                    className="inline-flex items-center gap-2 rounded-full bg-seal px-8 py-3.5 text-[14px] text-paper transition-colors hover:bg-seal-deep"
+                    href={`/room/${code}/prepare`}
+                    className="inline-flex items-center gap-2 rounded-full border border-paper/20 bg-paper/[0.04] px-8 py-3.5 text-[14px] text-paper/80"
                   >
-                    为第一名生成行程
+                    查看双方确认进度
                     <ArrowRight size={16} />
                   </Link>
                 )}
@@ -207,10 +314,24 @@ function MatchCard({
   result,
   index,
   reduce,
+  members,
+  confirmations,
+  selected,
+  finalized,
+  pending,
+  disabled,
+  onChoose,
 }: {
   result: MatchItem;
   index: number;
   reduce: boolean;
+  members: RoomMember[];
+  confirmations: MemberConfirmation[];
+  selected: boolean;
+  finalized: boolean;
+  pending: boolean;
+  disabled: boolean;
+  onChoose: () => void;
 }) {
   const cityQuery = useQuery({
     queryKey: queryKeys.city(result.cityId),
@@ -268,6 +389,105 @@ function MatchCard({
           MiniMax 解释未生成时，仅展示规则引擎证据
         </p>
       )}
+      <div className="mt-7 flex flex-col gap-4 border-t border-paper/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-[10px] tracking-[0.16em] text-paper/35">
+            DESTINATION CONFIRMATION
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            {members.slice(0, 2).map((member) => {
+              const confirmed = confirmations.some(
+                (item) =>
+                  item.memberId === member.id && item.status === "CONFIRMED",
+              );
+              return (
+                <span
+                  key={member.id}
+                  className={`relative rounded-full transition-opacity ${
+                    selected && confirmed ? "opacity-100" : "opacity-45"
+                  }`}
+                  title={`${member.displayName}${confirmed ? "已确认" : "待确认"}`}
+                >
+                  <RoomAvatar member={member} size="sm" ring={confirmed} />
+                  {selected && confirmed && (
+                    <span className="absolute -bottom-0.5 -right-0.5 grid h-4 w-4 place-items-center rounded-full bg-ok text-paper">
+                      <Check size={10} strokeWidth={3} />
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+            <span className="ml-1 text-[11px] text-paper/45">
+              {finalized
+                ? "双方已确认"
+                : selected
+                  ? `${confirmedCount(confirmations)}/2 已确认`
+                  : "等待选择"}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onChoose}
+          disabled={disabled}
+          className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+            finalized
+              ? "border border-ok/40 bg-ok/10 text-paper"
+              : selected
+                ? "border border-paper/20 text-paper/80"
+                : "bg-seal text-paper hover:bg-seal-deep"
+          }`}
+        >
+          {pending ? (
+            <LoaderCircle size={14} className="animate-spin" />
+          ) : finalized ? (
+            <Check size={14} />
+          ) : (
+            <Map size={14} />
+          )}
+          {pending
+            ? "正在确认…"
+            : finalized
+              ? "共同目的地"
+              : selected
+                ? "已选择，等伙伴"
+                : "选择为共同目的地"}
+        </button>
+      </div>
     </motion.article>
   );
+}
+
+function getMatchFingerprint(match: MatchResponse) {
+  if (match.matchFingerprint) return match.matchFingerprint;
+  if (match.fingerprint) return match.fingerprint;
+  return [
+    `round:${match.round ?? 1}`,
+    ...match.results.map(
+      (item) => `${item.cityId}:${item.rank ?? ""}:${item.score ?? ""}`,
+    ),
+  ].join("|");
+}
+
+function mergeMembers(
+  roomMembers: readonly RoomMember[],
+  readinessMembers: readonly ReadinessMember[],
+): RoomMember[] {
+  if (roomMembers.length > 0) return roomMembers.slice(0, 2);
+  return readinessMembers.slice(0, 2).map((member) => ({
+    id: member.id,
+    displayName: member.displayName,
+    departureCity: "",
+    color: member.color,
+    avatarUrl: member.avatarUrl,
+    role: "GUEST",
+    pace: null,
+    interests: [],
+    preferencesCompleted: false,
+    joinedAt: "",
+  }));
+}
+
+function confirmedCount(confirmations: readonly MemberConfirmation[]) {
+  return confirmations.filter((item) => item.status === "CONFIRMED").length;
 }

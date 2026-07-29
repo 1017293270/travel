@@ -13,6 +13,7 @@ import com.nextstop.catalog.PlaceRepository;
 import com.nextstop.room.MemberPreference;
 import com.nextstop.room.TripMember;
 import com.nextstop.room.TripRoom;
+import com.nextstop.readiness.TripReadiness;
 import com.nextstop.provider.AmapRouteMatrixClient;
 import com.nextstop.provider.QWeatherClient;
 import com.nextstop.provider.RouteMatrixService;
@@ -41,6 +42,7 @@ public class ItineraryGenerationWorker {
     private final AiJobEventHub events;
     private final WeatherService weather;
     private final RouteMatrixService routes;
+    private final TripReadiness readiness;
 
     public ItineraryGenerationWorker(
             AiRunRepository runs,
@@ -52,7 +54,8 @@ public class ItineraryGenerationWorker {
             TransactionTemplate transactions,
             AiJobEventHub events,
             WeatherService weather,
-            RouteMatrixService routes
+            RouteMatrixService routes,
+            TripReadiness readiness
     ) {
         this.runs = runs;
         this.cities = cities;
@@ -64,6 +67,7 @@ public class ItineraryGenerationWorker {
         this.events = events;
         this.weather = weather;
         this.routes = routes;
+        this.readiness = readiness;
     }
 
     @Async
@@ -92,7 +96,12 @@ public class ItineraryGenerationWorker {
             AiPlanner.PlanContext context = withProviderFacts(snapshot);
             publish(jobId);
             AiPlanner.PlanDraft draft = planner.generate(context);
-            transactions.executeWithoutResult(status -> persist(jobId, cityId, draft));
+            transactions.executeWithoutResult(status -> persist(
+                    jobId,
+                    cityId,
+                    draft,
+                    context.planningInputVersion(),
+                    context.planningFactsHash()));
             publish(jobId);
         } catch (Exception exception) {
             fail(jobId, safeMessage(exception));
@@ -114,8 +123,14 @@ public class ItineraryGenerationWorker {
                 .orElseThrow(() -> new IllegalStateException("目标城市不存在"));
         TripRoom room = run.getRoom();
         run.running(planner);
+        TripReadiness.ConfirmedPlanningFacts planningFacts =
+                readiness.confirmedForPlanning(
+                        new TripReadiness.PlanningRequest(room.getId(), cityId));
         List<AiPlanner.MemberContext> members = room.getMembers().stream()
-                .map(ItineraryGenerationWorker::memberContext)
+                .map(member -> memberContext(
+                        member,
+                        planningFacts.memberConstraints().getOrDefault(
+                                member.getId(), Map.of())))
                 .toList();
         List<AiPlanner.PlaceFact> placeFacts = places
                 .findTop100ByCityIdAndStatusNotOrderByRatingDesc(cityId, ContentStatus.DISABLED)
@@ -127,14 +142,30 @@ public class ItineraryGenerationWorker {
         AiPlanner.PlanContext context = new AiPlanner.PlanContext(
                 room.getCode(), city.getId(), city.getName(),
                 room.getStartDate(), room.getEndDate(), room.getBudget(),
-                members, placeFacts, null, null, instruction, baseItinerary);
+                members,
+                placeFacts,
+                planningFacts.anchors().stream()
+                        .map(ItineraryGenerationWorker::anchorContext)
+                        .toList(),
+                planningFacts.planningInputVersion(),
+                planningFacts.factsHash(),
+                null,
+                null,
+                instruction,
+                baseItinerary);
         WeatherInput weatherInput = new WeatherInput(
                 city.getAdcode(), city.getLongitude(), city.getLatitude(),
                 room.getStartDate(), room.getEndDate());
         return new PlanningSnapshot(context, weatherInput);
     }
 
-    private void persist(UUID jobId, UUID cityId, AiPlanner.PlanDraft draft) {
+    private void persist(
+            UUID jobId,
+            UUID cityId,
+            AiPlanner.PlanDraft draft,
+            long planningInputVersion,
+            String planningFactsHash
+    ) {
         AiRun run = run(jobId);
         if (run.getStatus() != AiRunStatus.RUNNING) return;
         run.progress(80, "正在校验时间、预算和景点");
@@ -150,6 +181,7 @@ public class ItineraryGenerationWorker {
         Map<UUID, Place> placeMap = validator.validate(draft, room, city, loadedPlaces);
         ItineraryVersion itinerary = new ItineraryVersion(
                 room, city, draft.summary(), draft.assumptions(), draft.risks(), "AI");
+        itinerary.capturePlanningFacts(planningInputVersion, planningFactsHash);
         for (AiPlanner.DayDraft dayDraft : draft.days()) {
             ItineraryDay day = new ItineraryDay(
                     itinerary, dayDraft.dayNumber(), dayDraft.date(), dayDraft.theme(),
@@ -198,12 +230,35 @@ public class ItineraryGenerationWorker {
         return planners.orderedStream().anyMatch(AiPlanner::configured);
     }
 
-    private static AiPlanner.MemberContext memberContext(TripMember member) {
+    private static AiPlanner.MemberContext memberContext(
+            TripMember member,
+            Map<String, String> constraints
+    ) {
         MemberPreference preference = member.getPreference();
+        String pace = preference == null
+                ? constraints.getOrDefault("walkingTolerance", "MODERATE")
+                : preference.getPace().name();
+        List<String> interests = preference == null
+                ? List.of()
+                : preference.getInterests();
         return new AiPlanner.MemberContext(
                 member.getDepartureCity(),
-                preference == null ? "BALANCED" : preference.getPace().name(),
-                preference == null ? List.of() : preference.getInterests());
+                pace,
+                interests,
+                Map.copyOf(constraints));
+    }
+
+    private static AiPlanner.BookingAnchorContext anchorContext(
+            TripReadiness.ConfirmedAnchor anchor
+    ) {
+        return new AiPlanner.BookingAnchorContext(
+                anchor.id(),
+                anchor.kind().name(),
+                anchor.title(),
+                anchor.startsAt(),
+                anchor.endsAt(),
+                anchor.location(),
+                anchor.details());
     }
 
     private static AiPlanner.PlaceFact placeFact(Place place) {
@@ -251,7 +306,12 @@ public class ItineraryGenerationWorker {
         return new AiPlanner.PlanContext(
                 context.roomCode(), context.cityId(), context.cityName(),
                 context.startDate(), context.endDate(), context.budget(),
-                context.members(), context.places(), weatherContext(snapshot.weatherInput()),
+                context.members(),
+                context.places(),
+                context.confirmedAnchors(),
+                context.planningInputVersion(),
+                context.planningFactsHash(),
+                weatherContext(snapshot.weatherInput()),
                 routeMatrixContext(context.places()),
                 context.adjustmentInstruction(), context.baseItinerary());
     }

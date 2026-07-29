@@ -89,6 +89,11 @@ public final class ItineraryDtos {
             List<String> assumptions,
             List<String> risks,
             List<DayDto> days,
+            long version,
+            Long planningInputVersion,
+            String planningFactsHash,
+            ItineraryReadinessStatus readinessStatus,
+            boolean stale,
             Instant createdAt,
             Instant updatedAt
     ) {
@@ -104,6 +109,11 @@ public final class ItineraryDtos {
                     itinerary.getAssumptions(),
                     itinerary.getRisks(),
                     itinerary.getDays().stream().map(DayDto::from).toList(),
+                    itinerary.getVersion(),
+                    itinerary.getSourcePlanningInputVersion(),
+                    itinerary.getSourceReadinessFingerprint(),
+                    itinerary.getReadinessStatus(),
+                    itinerary.getReadinessStatus() == ItineraryReadinessStatus.STALE,
                     itinerary.getCreatedAt(),
                     itinerary.getUpdatedAt()
             );

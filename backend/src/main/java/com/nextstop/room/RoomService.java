@@ -1,6 +1,7 @@
 package com.nextstop.room;
 
 import com.nextstop.auth.UserSession;
+import com.nextstop.avatar.MemberAvatar;
 import com.nextstop.common.ApiException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -17,9 +18,17 @@ public class RoomService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final TripRoomRepository rooms;
+    private final RoomEventHub events;
+    private final MemberAvatar avatars;
 
-    public RoomService(TripRoomRepository rooms) {
+    public RoomService(
+            TripRoomRepository rooms,
+            RoomEventHub events,
+            MemberAvatar avatars
+    ) {
         this.rooms = rooms;
+        this.events = events;
+        this.avatars = avatars;
     }
 
     @Transactional(readOnly = true)
@@ -40,7 +49,9 @@ public class RoomService {
                     room, session, input.displayName().trim(), input.departureCity().trim(),
                     MEMBER_COLORS[0], MemberRole.OWNER));
             try {
-                return dto(rooms.saveAndFlush(room), session);
+                TripRoom saved = rooms.saveAndFlush(room);
+                events.publishAfterCommit(saved.getCode(), "room");
+                return dto(saved, session);
             } catch (DataIntegrityViolationException collision) {
                 if (attempt == 7) throw collision;
             }
@@ -64,7 +75,9 @@ public class RoomService {
         room.addMember(new TripMember(
                 room, session, input.displayName().trim(), input.departureCity().trim(),
                 MEMBER_COLORS[1], MemberRole.GUEST));
-        return dto(rooms.save(room), session);
+        TripRoom saved = rooms.save(room);
+        events.publishAfterCommit(saved.getCode(), "room", "readiness");
+        return dto(saved, session);
     }
 
     @Transactional
@@ -86,7 +99,25 @@ public class RoomService {
         }
         member.savePreference(input.pace(), interests);
         room.refreshStatus();
-        return dto(rooms.save(room), session);
+        TripRoom saved = rooms.save(room);
+        events.publishAfterCommit(saved.getCode(), "room", "readiness", "itineraries");
+        return dto(saved, session);
+    }
+
+    @Transactional
+    public RoomDtos.RoomDto updateCurrentMember(
+            String code,
+            RoomDtos.UpdateMemberRequest input,
+            UserSession session
+    ) {
+        TripRoom room = rooms.findLockedByCode(normalizeCode(code))
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND, "没有找到这个旅行房间"));
+        TripMember member = requireMember(room, session);
+        member.rename(input.displayName());
+        TripRoom saved = rooms.save(room);
+        events.publishAfterCommit(saved.getCode(), "room", "readiness");
+        return dto(saved, session);
     }
 
     @Transactional(readOnly = true)
@@ -105,6 +136,10 @@ public class RoomService {
 
     private RoomDtos.RoomDto dto(TripRoom room, UserSession session) {
         TripMember current = currentMember(room, session);
+        java.util.Map<java.util.UUID, MemberAvatar.AvatarInfo> roomAvatars =
+                current == null
+                        ? java.util.Map.of()
+                        : avatars.listForRoom(room.getCode(), session.getId());
         return new RoomDtos.RoomDto(
                 room.getCode(),
                 room.getName(),
@@ -115,7 +150,10 @@ public class RoomService {
                 current == null ? null : current.getId(),
                 room.getVoteRound(),
                 room.getMembers().stream()
-                        .map(member -> RoomDtos.MemberDto.from(member, current != null))
+                        .map(member -> RoomDtos.MemberDto.from(
+                                member,
+                                current != null,
+                                roomAvatars.get(member.getId())))
                         .toList()
         );
     }

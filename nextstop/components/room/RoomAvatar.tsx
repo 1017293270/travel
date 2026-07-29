@@ -6,13 +6,17 @@ export default function RoomAvatar({
   size = "md",
   ring = false,
 }: {
-  member: Pick<RoomMember, "displayName" | "color">;
+  member: Pick<RoomMember, "displayName" | "color" | "avatarUrl">;
   size?: "xs" | "sm" | "md" | "lg";
   ring?: boolean;
 }) {
   return (
     <Avatar
-      traveler={{ name: member.displayName, color: member.color }}
+      traveler={{
+        name: member.displayName,
+        color: member.color,
+        imageUrl: member.avatarUrl,
+      }}
       size={size}
       ring={ring}
     />

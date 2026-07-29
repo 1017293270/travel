@@ -7,6 +7,7 @@ import com.nextstop.auth.UserSession;
 import com.nextstop.catalog.City;
 import com.nextstop.catalog.CityRepository;
 import com.nextstop.common.ApiException;
+import com.nextstop.common.Hashing;
 import com.nextstop.match.MatchCreatedEvent;
 import com.nextstop.match.MatchResult;
 import com.nextstop.match.MatchResultRepository;
@@ -149,7 +150,7 @@ public class VoteService {
         if (roundSubmissions.size() < 2) {
             return new MatchDto(
                     false, submittedByMe, partnerSubmitted, List.of(), room.getVoteRound(),
-                    "等待双方封存候选城市后揭晓", null);
+                    "等待双方封存候选城市后揭晓", null, null);
         }
         MatchResult result = matches.findByRoomIdAndVoteRound(room.getId(), room.getVoteRound())
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "匹配结果仍在生成"));
@@ -160,7 +161,59 @@ public class VoteService {
         return new MatchDto(
                 true, submittedByMe, partnerSubmitted, items, room.getVoteRound(),
                 items.isEmpty() ? "双方候选中暂时没有可用的折中城市" : null,
+                fingerprint(room, result),
                 result.getCreatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public RevealedDestination requireRevealedDestination(
+            String code,
+            UserSession session,
+            UUID cityId,
+            Integer requestedRound,
+            String requestedFingerprint
+    ) {
+        TripRoom room = findRoom(code);
+        member(room, session);
+        if (requestedRound == null || requestedRound != room.getVoteRound()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "匹配轮次已经变化，请刷新匹配结果后重新确认。");
+        }
+        if (submissions.findByRoomIdAndVoteRound(
+                room.getId(), room.getVoteRound()).size() < 2) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "双方封存候选城市后才能确认共同目的地。");
+        }
+        MatchResult result = matches.findByRoomIdAndVoteRound(
+                        room.getId(), room.getVoteRound())
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.CONFLICT,
+                        "匹配结果仍在生成，请稍后再试。"));
+        String serverFingerprint = fingerprint(room, result);
+        if (requestedFingerprint == null
+                || requestedFingerprint.isBlank()
+                || !serverFingerprint.equals(requestedFingerprint)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "匹配结果已经更新，请刷新后重新确认。");
+        }
+        boolean ranked = readScores(result.getRankedJson()).stream()
+                .anyMatch(score -> score.cityId().equals(cityId));
+        if (!ranked) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "只能从当前已揭晓的匹配结果中选择共同目的地。");
+        }
+        return new RevealedDestination(
+                cityId, room.getVoteRound(), serverFingerprint);
+    }
+
+    private static String fingerprint(TripRoom room, MatchResult result) {
+        return Hashing.sha256(
+                room.getId() + ":" + room.getVoteRound() + ":"
+                        + result.getRankedJson());
     }
 
     private VoteState state(TripRoom room, TripMember member) {
@@ -330,6 +383,13 @@ public class VoteService {
             List<MatchItemDto> results,
             int round,
             String message,
+            String matchFingerprint,
             Instant revealedAt
+    ) {}
+
+    public record RevealedDestination(
+            UUID cityId,
+            int matchRound,
+            String matchFingerprint
     ) {}
 }

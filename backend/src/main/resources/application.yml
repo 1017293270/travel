@@ -29,6 +29,10 @@ spring:
     default-property-inclusion: non_null
     mapper:
       accept-case-insensitive-enums: true
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2200KB
 
 server:
   port: ${SERVER_PORT:8080}
@@ -43,6 +47,8 @@ server:
 app:
   security:
     secure-cookie: ${SESSION_COOKIE_SECURE:${APP_SECURE_COOKIE:false}}
+  avatar:
+    storage-root: ${AVATAR_STORAGE_ROOT:${java.io.tmpdir}/nextstop-avatars}
 
 ai:
   minimax:

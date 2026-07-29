@@ -127,6 +127,8 @@ public class MiniMaxAiPlanner implements AiPlanner {
         input.put("perPersonBudgetCny", context.budget());
         input.put("members", context.members());
         input.put("places", context.places());
+        input.put("confirmedBookingAnchors", context.confirmedAnchors());
+        input.put("planningInputVersion", context.planningInputVersion());
         input.put("weather", context.weather());
         input.put("routeMatrix", context.routeMatrix());
         if (context.adjustmentInstruction() != null
@@ -376,8 +378,8 @@ public class MiniMaxAiPlanner implements AiPlanner {
         for (MemberContext member : members) {
             String pace = member.pace() == null ? "balanced" : member.pace().toLowerCase();
             int memberLimit = switch (pace) {
-                case "slow" -> 360;
-                case "full" -> 720;
+                case "slow", "light" -> 360;
+                case "full", "long" -> 720;
                 default -> 540;
             };
             result = Math.min(result, memberLimit);

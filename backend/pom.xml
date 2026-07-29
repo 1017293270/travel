@@ -23,6 +23,7 @@
         <resilience4j.version>2.4.0</resilience4j.version>
         <testcontainers.version>1.21.3</testcontainers.version>
         <bouncycastle.version>1.80</bouncycastle.version>
+        <metadata-extractor.version>2.21.0</metadata-extractor.version>
     </properties>
 
     <dependencies>
@@ -59,6 +60,11 @@
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
             <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.drewnoakes</groupId>
+            <artifactId>metadata-extractor</artifactId>
+            <version>${metadata-extractor.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -132,6 +138,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <useModulePath>false</useModulePath>
+                    <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
                 </configuration>
             </plugin>
         </plugins>

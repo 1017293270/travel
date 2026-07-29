@@ -3,16 +3,29 @@
 import {
   useMemo,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type InputHTMLAttributes,
 } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Link2, MapPinned, UsersRound } from "lucide-react";
+import {
+  ArrowRight,
+  ImagePlus,
+  Link2,
+  MapPinned,
+  UsersRound,
+} from "lucide-react";
+import {
+  buildAvatarFormData,
+  DEFAULT_AVATAR_CROP,
+  validateAvatarFile,
+} from "@/components/avatar/avatar-utils";
 import RouteArt from "@/components/home/RouteArt";
 import { getDefaultTripDates } from "@/lib/date";
 import { EASE } from "@/lib/motion";
 import { getApiError } from "@/lib/request";
+import { readinessApi } from "@/lib/readiness-api";
 import { roomApi } from "@/lib/travel-api";
 
 type Mode = "create" | "join";
@@ -39,6 +52,7 @@ export default function StartView() {
   const [mode, setMode] = useState<Mode>("create");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [createForm, setCreateForm] = useState<CreateForm>({
     name: "我们的下一站",
     startDate: dates.startDate,
@@ -67,6 +81,7 @@ export default function StartView() {
         ...createForm,
         budget: Number(createForm.budget),
       });
+      await uploadOptionalAvatar(room.code, avatarFile);
       router.push(`/room/${room.code}`);
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -85,6 +100,7 @@ export default function StartView() {
         displayName: joinForm.displayName,
         departureCity: joinForm.departureCity,
       });
+      await uploadOptionalAvatar(room.code, avatarFile);
       router.push(`/room/${room.code}`);
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -260,6 +276,11 @@ export default function StartView() {
                 required
               />
             </div>
+            <AvatarFileField
+              file={avatarFile}
+              onChange={setAvatarFile}
+              onError={setError}
+            />
             <SubmitButton loading={submitting} label="创建并邀请朋友" />
           </form>
         ) : (
@@ -312,6 +333,11 @@ export default function StartView() {
                 required
               />
             </div>
+            <AvatarFileField
+              file={avatarFile}
+              onChange={setAvatarFile}
+              onError={setError}
+            />
             <SubmitButton loading={submitting} label="加入这趟旅行" />
           </form>
         )}
@@ -327,6 +353,68 @@ export default function StartView() {
         </p>
       </motion.section>
     </main>
+  );
+}
+
+async function uploadOptionalAvatar(code: string, file: File | null) {
+  if (!file) return;
+  try {
+    const body = await buildAvatarFormData(file, DEFAULT_AVATAR_CROP);
+    await readinessApi.uploadAvatar(code, body);
+  } catch (error) {
+    // The room is already valid. Keep onboarding non-blocking and let the
+    // profile editor offer the preserved crop again inside the room.
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem(
+        `avatar-upload-warning:${code}`,
+        getApiError(error),
+      );
+    }
+  }
+}
+
+function AvatarFileField({
+  file,
+  onChange,
+  onError,
+}: {
+  file: File | null;
+  onChange: (file: File | null) => void;
+  onError: (message: string | null) => void;
+}) {
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    const next = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!next) return;
+    const validation = validateAvatarFile(next);
+    if (!validation.ok) {
+      onError(validation.message);
+      return;
+    }
+    onError(null);
+    onChange(next);
+  };
+
+  return (
+    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-line bg-paper-dim/45 px-4 py-3 transition-colors hover:border-ink-faint">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-paper text-seal">
+        <ImagePlus size={16} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-ink-soft">
+          {file ? "已选择头像" : "添加头像（可跳过）"}
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] text-ink-faint">
+          {file?.name ?? "JPEG / PNG，最大 2 MB，加入后仍可裁剪更换"}
+        </span>
+      </span>
+      <input
+        type="file"
+        accept="image/jpeg,image/png"
+        className="sr-only"
+        onChange={choose}
+      />
+    </label>
   );
 }
 

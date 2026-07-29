@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -56,6 +57,15 @@ public class RoomController {
             HttpServletRequest request
     ) {
         return ApiResponse.of(rooms.savePreferences(code, input, current(request)));
+    }
+
+    @PatchMapping("/{code}/members/me")
+    ApiResponse<RoomDtos.RoomDto> updateMe(
+            @PathVariable String code,
+            @Valid @RequestBody RoomDtos.UpdateMemberRequest input,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.of(rooms.updateCurrentMember(code, input, current(request)));
     }
 
     private UserSession current(HttpServletRequest request) {

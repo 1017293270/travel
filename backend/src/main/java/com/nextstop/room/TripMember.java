@@ -97,4 +97,12 @@ public class TripMember {
             preference.update(pace, interests);
         }
     }
+
+    public void rename(String nextDisplayName) {
+        String normalized = nextDisplayName == null ? "" : nextDisplayName.trim();
+        if (normalized.isBlank() || normalized.length() > 40) {
+            throw new IllegalArgumentException("昵称需为 1–40 个字符");
+        }
+        this.displayName = normalized;
+    }
 }

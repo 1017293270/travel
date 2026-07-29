@@ -1,5 +1,6 @@
 package com.nextstop.room;
 
+import com.nextstop.avatar.MemberAvatar;
 import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -34,24 +35,36 @@ public final class RoomDtos {
             @NotNull @Size(min = 1, max = 10) List<@NotBlank @Size(max = 40) String> interests
     ) {}
 
+    public record UpdateMemberRequest(
+            @NotBlank @Size(max = 40) String displayName
+    ) {}
+
     public record MemberDto(
             UUID id,
             String displayName,
             String departureCity,
             String color,
+            String avatarUrl,
+            Long avatarVersion,
             String role,
             String pace,
             List<String> interests,
             boolean preferencesCompleted,
             Instant joinedAt
     ) {
-        static MemberDto from(TripMember member, boolean revealPrivateFields) {
+        static MemberDto from(
+                TripMember member,
+                boolean revealPrivateFields,
+                MemberAvatar.AvatarInfo avatar
+        ) {
             MemberPreference preference = member.getPreference();
             return new MemberDto(
                     member.getId(),
                     member.getDisplayName(),
                     revealPrivateFields ? member.getDepartureCity() : null,
                     member.getColor(),
+                    revealPrivateFields && avatar != null ? avatar.avatarUrl() : null,
+                    revealPrivateFields && avatar != null ? avatar.version() : null,
                     member.getRole().name().toLowerCase(),
                     revealPrivateFields && preference != null
                             ? preference.getPace().name().toLowerCase() : null,

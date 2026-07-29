@@ -16,7 +16,7 @@ export function useRoom(code: string, poll = true) {
     refetchInterval: (current) => {
       if (!poll) return false;
       const status = current.state.data?.status?.toLowerCase();
-      return status === "ready" ? false : 4_000;
+      return status === "ready" ? 10_000 : 4_000;
     },
   });
 
